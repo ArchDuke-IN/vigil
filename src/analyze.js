@@ -1,4 +1,10 @@
 import { PermissionFlagsBits } from "discord.js";
+import {
+  inviteFindings,
+  integrationFindings,
+  settingsFindings,
+  webhookFindings,
+} from "./breach.js";
 import { FORBIDDEN_FOR_BOTS, HOLDER_LIMITS, RISKY_PERMISSIONS } from "./config.js";
 
 const has = (bits, flag) => (bits & flag) === flag;
@@ -12,8 +18,11 @@ function roleHolds(role, flag) {
 /**
  * Read a guild and return findings. Pure function of the guild snapshot:
  * nothing here sends, and nothing here assumes a network call succeeds.
+ * `surface` carries data the gateway does not push (webhooks, integrations,
+ * invites, settings). It is optional: without it posture still works, the
+ * network-backed checks are simply absent and `stats.surfaceChecks` says so.
  */
-export function inspectGuild(guild) {
+export function inspectGuild(guild, surface = null) {
   const findings = [];
   const everyone = guild.roles.everyone;
   const adminHolders = new Set();
@@ -102,15 +111,15 @@ export function inspectGuild(guild) {
     });
   }
 
-  // 5. webhooks: write-only credentials that outlive the person who made them
-  const webhooks = guild.channels.cache
-    .filter((c) => typeof c.fetchWebhooks === "function")
-    .map((c) => c);
-
-  // 6. invites never expiring
-  const permanentInvites = guild.invites?.cache
-    ? [...guild.invites.cache.values()].filter((i) => !i.expiresAt || i.maxAge === 0)
-    : [];
+  // 5. breach surface: only checked when the caller fetched it
+  if (surface) {
+    findings.push(
+      ...webhookFindings(surface.webhooks ?? []),
+      ...integrationFindings(surface.integrations ?? []),
+      ...inviteFindings(surface.invites ?? []),
+      ...settingsFindings(surface.settings ?? {}),
+    );
+  }
 
   return {
     findings: findings.sort((a, b) => b.weight - a.weight),
@@ -119,8 +128,8 @@ export function inspectGuild(guild) {
       members: guild.members.cache.size,
       bots: guild.members.cache.filter((m) => m.user.bot).size,
       adminHolders: adminHolders.size,
-      channelCandidatesForWebhooks: webhooks.length,
-      permanentInvites: permanentInvites.length,
+      surfaceChecks: Boolean(surface),
+      skipped: surface?.skipped ?? [],
     },
     permsPerRole: [...permsPerRole.values()].sort((a, b) => b.weight - a.weight),
     permsPerMember: [...permsPerMember.values()],

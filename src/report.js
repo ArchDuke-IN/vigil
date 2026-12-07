@@ -1,12 +1,5 @@
 import { inspectGuild, score } from "./analyze.js";
-
-const TONE = {
-  clean: 0x6fe3c4,
-  note: 0x8b8f98,
-  warn: 0xe0a43a,
-  alert: 0xc8342a,
-  critical: 0x8b1f18,
-};
+import { severityTone, TONE } from "./theme.js";
 
 function grade(n) {
   if (n >= 90) return { word: "sealed", tone: TONE.clean };
@@ -39,6 +32,21 @@ export function postureEmbed(guild, posture) {
     fields.push({ name: "no findings", value: "Nothing widened the blast radius tonight.", inline: false });
   }
 
+  // A check that could not run must say so. Silence reads as "clean".
+  if (!posture.stats.surfaceChecks) {
+    fields.push({
+      name: "not checked",
+      value: "webhooks, integrations and invites were not read; this score covers permissions only.",
+      inline: false,
+    });
+  } else if (posture.stats.skipped?.length) {
+    fields.push({
+      name: "not checked",
+      value: posture.stats.skipped.join(", "),
+      inline: false,
+    });
+  }
+
   return {
     color: g.tone,
     title: `posture ${n}/100 \u2014 ${g.word}`,
@@ -52,8 +60,7 @@ export function postureEmbed(guild, posture) {
 /** One embed per finding class, used by /vigil audit. */
 export function findingEmbeds(posture) {
   return posture.findings.slice(0, 8).map((f) => ({
-    color:
-      f.severity === "critical" ? TONE.critical : f.severity === "high" ? TONE.alert : TONE.warn,
+    color: severityTone(f.severity),
     title: f.title,
     description: f.detail,
     footer: { text: `${f.code} \u00B7 weight ${f.weight}` },

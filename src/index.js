@@ -8,6 +8,7 @@ import {
   Routes,
 } from "discord.js";
 import { commands, handleVigil, onAuditEntry, onCanaryWrite } from "./commands.js";
+import { createStore } from "./store.js";
 
 const token = process.env.DISCORD_TOKEN;
 if (!token) {
@@ -27,7 +28,9 @@ const client = new Client({
 });
 
 client.vigilWatched = new Set();
-client.vigilLockdowns = new Map();
+client.vigilStore = createStore(process.env.VIGIL_STATE_DIR
+  ? `${process.env.VIGIL_STATE_DIR}/state.json`
+  : ".vigil/state.json");
 
 client.once(Events.ClientReady, (c) => {
   console.log(`vigil online as ${c.user.tag} \u2014 ${c.guilds.cache.size} guild(s)`);
@@ -55,12 +58,17 @@ client.on(Events.MessageCreate, (message) => {
 });
 
 if (process.argv.includes("--register")) {
+  const clientId = process.env.CLIENT_ID;
+  if (!clientId) {
+    console.error("vigil: CLIENT_ID is not set. Copy it from the Developer Portal (OAuth2).");
+    process.exit(1);
+  }
   const rest = new REST({ version: "10" }).setToken(token);
-  await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), {
+  await rest.put(Routes.applicationCommands(clientId), {
     body: commands.map((c) => c.toJSON()),
   });
   console.log(`vigil: registered ${commands.length} command(s)`);
-  process.exit(0);
+  process.exitCode = 0;
+} else {
+  client.login(token);
 }
-
-client.login(token);
